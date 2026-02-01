@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Plane Shooter v5</title>
+  <style>
+    body {
+      margin: 0;
+      background: black;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="1000" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// ================= GAME STATE =================
+let gameState = "title";
+
+// ================= MAP =================
+const TILE_SIZE = 50;
+const MAP_COLS = 60;
+const MAP_ROWS = 60;
+
+// 0 = empty, 1 = wall
+const map = [];
+for (let y = 0; y < MAP_ROWS; y++) {
+  map[y] = [];
+  for (let x = 0; x < MAP_COLS; x++) {
+    if (
+      x === 0 || y === 0 ||
+      x === MAP_COLS - 1 || y === MAP_ROWS - 1 ||
+      Math.random() < 0.08
+    ) {
+      map[y][x] = 1;
+    } else {
+      map[y][x] = 0;
+    }
+  }
+}
+
+// ================= PLAYER =================
+const plane = {
+  x: 500,
+  y: 500,
+  w: 40,
+  h: 40,
+  speed: 5,
+  lives: 3
+};
+
+const keys = {};
+const missiles = [];
+const enemies = [];
+
+let score = 0;
+
+// ================= CAMERA =================
+const camera = { x: 0, y: 0 };
+
+// ================= SHOOTING =================
+const SHOT_DELAY = 1000;
+let lastShot = { w: 0, a: 0, s: 0, d: 0 };
+
+// ================= DRAW MAP =================
+function drawMap() {
+  for (let y = 0; y < MAP_ROWS; y++) {
+    for (let x = 0; x < MAP_COLS; x++) {
+      if (map[y][x] === 1) {
+        ctx.fillStyle = "#444";
+        ctx.fillRect(
+          x * TILE_SIZE - camera.x,
+          y * TILE_SIZE - camera.y,
+          TILE_SIZE,
+          TILE_SIZE
+        );
+      }
+    }
+  }
+}
+
+// ================= COLLISION =================
+function collidesWithWall(x, y, w, h) {
+  const left = Math.floor(x / TILE_SIZE);
+  const right = Math.floor((x + w) / TILE_SIZE);
+  const top = Math.floor(y / TILE_SIZE);
+  const bottom = Math.floor((y + h) / TILE_SIZE);
+
+  for (let ty = top; ty <= bottom; ty++) {
+    for (let tx = left; tx <= right; tx++) {
+      if (map[ty] && map[ty][tx] === 1) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// ================= DRAW =================
+function drawPlane() {
+  ctx.fillStyle = "green";
+  ctx.fillRect(
+    plane.x - camera.x,
+    plane.y - camera.y,
+    plane.w,
+    plane.h
+  );
+}
+
+function drawMissiles() {
+  ctx.fillStyle = "red";
+  missiles.forEach(m => {
+    ctx.fillRect(
+      m.x - camera.x,
+      m.y - camera.y,
+      m.w,
+      m.h
+    );
+  });
+}
+
+function drawEnemies() {
+  ctx.fillStyle = "black";
+  enemies.forEach(e => {
+    ctx.fillRect(
+      e.x - camera.x,
+      e.y - camera.y,
+      e.w,
+      e.h
+    );
+  });
+}
+
+function drawHUD() {
+  ctx.fillStyle = "white";
+  ctx.font = "20px Arial";
+  ctx.fillText("Lives: " + plane.lives, 20, 30);
+  ctx.fillText("Score: " + score, 880, 30);
+}
+
+// ================= TITLE =================
+function drawTitle() {
+  ctx.fillStyle = "#87CEEB";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = "black";
+  ctx.font = "50px Arial";
+  ctx.fillText("PLANE SHOOTER", 330, 200);
+
+  ctx.font = "22px Arial";
+  ctx.fillText("Arrow Keys = Move", 400, 260);
+  ctx.fillText("W A S D = Shoot", 420, 300);
+  ctx.fillText("Press ENTER to Start", 360, 360);
+}
+
+// ================= UPDATE =================
+function update() {
+  if (gameState !== "playing") return;
+
+  let nextX = plane.x;
+  let nextY = plane.y;
+
+  if (keys.ArrowLeft) nextX -= plane.speed;
+  if (keys.ArrowRight) nextX += plane.speed;
+  if (keys.ArrowUp) nextY -= plane.speed;
+  if (keys.ArrowDown) nextY += plane.speed;
+
+  if (!collidesWithWall(nextX, plane.y, plane.w, plane.h)) {
+    plane.x = nextX;
+  }
+  if (!collidesWithWall(plane.x, nextY, plane.w, plane.h)) {
+    plane.y = nextY;
+  }
+
+  camera.x = plane.x - canvas.width / 2;
+  camera.y = plane.y - canvas.height / 2;
+
+  missiles.forEach((m, i) => {
+    m.x += m.vx;
+    m.y += m.vy;
+    if (collidesWithWall(m.x, m.y, m.w, m.h)) {
+      missiles.splice(i, 1);
+    }
+  });
+}
+
+// ================= LOOP =================
+function draw() {
+  if (gameState === "title") {
+    drawTitle();
+    return;
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawMap();
+  drawPlane();
+  drawEnemies();
+  drawMissiles();
+  drawHUD();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ================= INPUT =================
+document.addEventListener("keydown", e => {
+  keys[e.key] = true;
+
+  if (gameState === "title" && e.key === "Enter") {
+    gameState = "playing";
+  }
+
+  const now = Date.now();
+  if ("wasd".includes(e.key) && now - lastShot[e.key] >= SHOT_DELAY) {
+    if (e.key === "w") missiles.push({ x: plane.x + 15, y: plane.y, w: 10, h: 20, vx: 0, vy: -8 });
+    if (e.key === "s") missiles.push({ x: plane.x + 15, y: plane.y + 40, w: 10, h: 20, vx: 0, vy: 8 });
+    if (e.key === "a") missiles.push({ x: plane.x, y: plane.y + 15, w: 20, h: 10, vx: -8, vy: 0 });
+    if (e.key === "d") missiles.push({ x: plane.x + 40, y: plane.y + 15, w: 20, h: 10, vx: 8, vy: 0 });
+    lastShot[e.key] = now;
+  }
+});
+
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+loop();
+</script>
+</body>
+</html>
